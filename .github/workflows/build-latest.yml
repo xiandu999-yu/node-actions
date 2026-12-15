@@ -36,6 +36,13 @@ jobs:
           FNM_TAG="$(gh api repos/Schniz/fnm/releases/latest --jq .tag_name)"
           NODE_VERSION="${NODE_TAG#v}"
           FNM_VERSION="${FNM_TAG#v}"
+          # GitHub's "latest" release is intentional here: it can be an alpha
+          # (for example 27.0.0-alpha.0.3.0).  The manager's GitHub channel is
+          # labelled "latest" and follows the same release.
+          if ! [[ "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "Failed to determine latest Node.js version: $NODE_VERSION" >&2
+            exit 1
+          fi
           TAG="node-v${NODE_VERSION}-fnm-v${FNM_VERSION}"
           SKIP=false
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -56,6 +63,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-musl,x86_64-unknown-linux-musl
@@ -81,6 +90,8 @@ jobs:
       OPENWRT_SDK_URL: https://downloads.openwrt.org/releases/24.10.0/targets/rockchip/armv8/openwrt-sdk-24.10.0-rockchip-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Build dependencies
         shell: bash
         run: |
@@ -108,6 +119,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/download-artifact@v4
         with:
           name: fnm
