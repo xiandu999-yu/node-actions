@@ -135,6 +135,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/node-actions-node
           key: node-build-${{ needs.detect.outputs.node_version }}-${{ hashFiles('scripts/build-node.sh') }}
+          save-always: true
       - name: Build Node.js
         shell: bash
         run: |
