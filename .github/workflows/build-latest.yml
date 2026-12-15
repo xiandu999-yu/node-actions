@@ -27,7 +27,7 @@ jobs:
       tag: ${{ steps.versions.outputs.tag }}
       skip: ${{ steps.versions.outputs.skip }}
     steps:
-      - name: Detect latest stable Node.js and fnm
+      - name: Detect latest Node.js and fnm
         id: versions
         shell: bash
         run: |
@@ -62,9 +62,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Checkout (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          head="$(git ls-remote "$remote" HEAD | awk '{print $1}')"
+          case "${#head}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object hash length: ${#head}" >&2; exit 1 ;;
+          esac
+          echo "Git object format: $format"
+          git init --object-format="$format" .
+          git remote add origin "$remote"
+          git fetch --depth=1 origin main
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-musl,x86_64-unknown-linux-musl
@@ -89,9 +103,23 @@ jobs:
     env:
       OPENWRT_SDK_URL: https://downloads.openwrt.org/releases/24.10.0/targets/rockchip/armv8/openwrt-sdk-24.10.0-rockchip-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Checkout (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          head="$(git ls-remote "$remote" HEAD | awk '{print $1}')"
+          case "${#head}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object hash length: ${#head}" >&2; exit 1 ;;
+          esac
+          echo "Git object format: $format"
+          git init --object-format="$format" .
+          git remote add origin "$remote"
+          git fetch --depth=1 origin main
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
       - name: Build dependencies
         shell: bash
         run: |
@@ -118,9 +146,6 @@ jobs:
     if: needs.detect.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: actions/download-artifact@v4
         with:
           name: fnm
