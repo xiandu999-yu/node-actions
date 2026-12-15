@@ -1,0 +1,196 @@
+name: Build latest Node.js and fnm for OpenWrt
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-latest.yml'
+      - 'scripts/**'
+      - 'patches/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-latest
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      node_version: ${{ steps.versions.outputs.node_version }}
+      fnm_version: ${{ steps.versions.outputs.fnm_version }}
+      tag: ${{ steps.versions.outputs.tag }}
+      skip: ${{ steps.versions.outputs.skip }}
+    steps:
+      - name: Detect latest stable Node.js and fnm
+        id: versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_TAG="$(gh api repos/nodejs/node/releases/latest --jq .tag_name)"
+          FNM_TAG="$(gh api repos/Schniz/fnm/releases/latest --jq .tag_name)"
+          NODE_VERSION="${NODE_TAG#v}"
+          FNM_VERSION="${FNM_TAG#v}"
+          # GitHub's "latest" release is intentional here: it can be an alpha
+          # (for example 27.0.0-alpha.0.3.0).  The manager's GitHub channel is
+          # labelled "latest" and follows the same release.
+          if ! [[ "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "Failed to determine latest Node.js version: $NODE_VERSION" >&2
+            exit 1
+          fi
+          TAG="node-v${NODE_VERSION}-fnm-v${FNM_VERSION}"
+          SKIP=false
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            SKIP=true
+          fi
+          echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "fnm_version=$FNM_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          echo "Node.js $NODE_VERSION, fnm $FNM_VERSION, tag $TAG, skip=$SKIP"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-fnm:
+    needs: detect
+    if: needs.detect.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl,x86_64-unknown-linux-musl
+      - uses: goto-bus-stop/setup-zig@v2
+      - name: Build fnm
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-zigbuild --locked
+          bash scripts/build-fnm.sh "${{ needs.detect.outputs.fnm_version }}" artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fnm
+          path: artifacts/fnm-*
+          if-no-files-found: error
+
+  build-node:
+    needs: detect
+    if: needs.detect.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OPENWRT_SDK_URL: https://downloads.openwrt.org/releases/24.10.0/targets/rockchip/armv8/openwrt-sdk-24.10.0-rockchip-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd qemu-user-static
+      - name: Cache OpenWrt SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/node-actions
+          key: openwrt-sdk-24.10.0-rockchip-armv8-gcc-13.3.0-musl
+      - name: Build Node.js
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-node.sh "${{ needs.detect.outputs.node_version }}" artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node
+          path: artifacts/node-*
+          if-no-files-found: error
+
+  publish:
+    needs: [detect, build-fnm, build-node]
+    if: needs.detect.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: fnm
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: node
+          path: release-assets
+      - name: Create manifest and publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_VERSION: ${{ needs.detect.outputs.node_version }}
+          FNM_VERSION: ${{ needs.detect.outputs.fnm_version }}
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, time
+          assets = {}
+          for p in sorted(pathlib.Path("release-assets").iterdir()):
+              if not p.is_file():
+                  continue
+              data = p.read_bytes()
+              assets[p.name] = {
+                  "asset": p.name,
+                  "sha256": hashlib.sha256(data).hexdigest(),
+                  "size": len(data),
+              }
+          node_asset = f"node-v{os.environ['NODE_VERSION']}-linux-arm64-musl.tar.xz"
+          if node_asset not in assets:
+              raise SystemExit(f"missing {node_asset}: {sorted(assets)}")
+          for a in ("fnm-arm64", "fnm-x64"):
+              if a not in assets:
+                  raise SystemExit(f"missing {a}")
+          manifest = {
+              "schema": 1,
+              "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "node": {
+                  "version": os.environ["NODE_VERSION"],
+                  "channel": "latest",
+                  "assets": {
+                      "arm64": {
+                          "file": node_asset,
+                          "asset": node_asset,
+                          "sha256": assets[node_asset]["sha256"],
+                          "size": assets[node_asset]["size"],
+                      }
+                  },
+              },
+              "fnm": {
+                  "version": os.environ["FNM_VERSION"],
+                  "assets": {
+                      "arm64": assets["fnm-arm64"],
+                      "x64": assets["fnm-x64"],
+                  },
+              },
+          }
+          for f in ("fnm-arm64", "fnm-x64"):
+              manifest["fnm"]["assets"][f.split("-", 1)[1]]["file"] = f
+          pathlib.Path("release-assets/manifest.json").write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+          gh release create "$TAG" release-assets/* \
+            --latest --title "Node.js $NODE_VERSION / fnm $FNM_VERSION" \
+            --notes "Automatically built from nodejs/node v$NODE_VERSION and Schniz/fnm v$FNM_VERSION.
+
+          Node.js: arm64 musl (official build does not support this platform).
+          fnm: arm64/x64 static musl, patched for arm64-musl support.
+
+          The manager reads manifest.json from the latest release."
