@@ -1,17 +1,18 @@
 # node-actions
 
-自动检测最新 Node.js 稳定版和 fnm，修补后交叉编译，并发布给
+自动检测 Node.js 最新 GitHub Release（可能是 alpha）和 fnm 最新 Release，修补后交叉编译，并发布给
 `luci-app-node-manager` 使用的 GitHub Release 资产。
 
 ## 触发
 
 - 每天 UTC 03:00 自动检测一次。
 - 也可以在 Actions 页面手动 `workflow_dispatch`。
+- 工作流从 GitHub 选择 nodejs/node 的最新 Release（可能是 alpha，例如当前 27.0.0-alpha.0.3.0）和 Schniz/fnm 的最新 Release。
 - 只有 Node.js 或 fnm 版本变化时才重新编译；已存在同版本 Release 时跳过。
 
 ## 产物
 
-- `node-v<version>-linux-arm64-musl.tar.xz`：由 nodejs/node 最新稳定版源码交叉编译，
+- `node-v<version>-linux-arm64-musl.tar.xz`：由 nodejs/node 最新 Release 源码交叉编译，
   目标为 OpenWrt arm64 musl。Node.js 官方不提供 linux-arm64-musl 二进制。
 - `fnm-arm64`、`fnm-x64`：由 Schniz/fnm 最新版源码编译的静态 musl 二进制；
   应用 `patches/fnm-openwrt-musl.patch`，使 fnm 识别 arm64-musl。
