@@ -28,6 +28,8 @@ libstdc++，导致最终链接出现大量 `std::` undefined reference。`make` 
 `NO_LOAD` 跳过 cctest/embedtest/overlapped-checker，只构建运行所需的 node。
 构建目录按 Node.js 版本缓存，`build-node.sh` 不删除已有的 `out/`，所以后续仅 fnm
 变化或失败重跑时会从已有编译结果继续。
+Node.js 源码包本身已带顶层 `Makefile`，所以是否已配置用生成的 `config.gypi`
+和 `out/Makefile` 判断，不能用顶层 `Makefile` 是否存在。
 
 `scripts/*.sh` 会把相对的 `artifacts` 参数先解析成绝对路径再 `cd` 到构建目录；
 否则编译完成后 `cp`/`tar` 会写到一个不存在的相对路径。

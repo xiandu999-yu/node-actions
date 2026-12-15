@@ -57,7 +57,9 @@ export RANLIB_host=ranlib
 export LINK_host=g++
 
 cd "node-${NODE_VERSION}"
-if [ ! -f Makefile ]; then
+# The Node.js source tarball already contains a top-level Makefile; use the
+# generated config.gypi/out/Makefile as the "configured" markers instead.
+if [ ! -f config.gypi ] || [ ! -f out/Makefile ]; then
   ./configure \
     --dest-cpu=arm64 --dest-os=linux --cross-compiling \
     --prefix=/usr \
