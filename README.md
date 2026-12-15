@@ -23,6 +23,15 @@ Node.js 构建使用 OpenWrt 24.10.0 的 rockchip/armv8 SDK 交叉工具链（GC
 musl）。构建选项为 `small-icu`、`--without-lief`、`--v8-disable-temporal-support`。
 每个 Release 同时保存这些版本和 SHA256 清单。
 
+Node.js 的 `LINK` 必须指向 `aarch64-openwrt-linux-musl-g++`；使用 `-gcc` 会漏掉
+libstdc++，导致最终链接出现大量 `std::` undefined reference。`make` 时通过
+`NO_LOAD` 跳过 cctest/embedtest/overlapped-checker，只构建运行所需的 node。
+构建目录按 Node.js 版本缓存，`build-node.sh` 不删除已有的 `out/`，所以后续仅 fnm
+变化或失败重跑时会从已有编译结果继续。
+
+`scripts/*.sh` 会把相对的 `artifacts` 参数先解析成绝对路径再 `cd` 到构建目录；
+否则编译完成后 `cp`/`tar` 会写到一个不存在的相对路径。
+
 fnm 源码的 `rust-toolchain.toml` 固定 Rust 1.88；工作流安装的是 stable 的 musl
 targets，因此构建脚本显式设置 `RUSTUP_TOOLCHAIN=stable`。
 

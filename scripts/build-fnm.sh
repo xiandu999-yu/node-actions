@@ -8,10 +8,12 @@ export RUSTUP_TOOLCHAIN=stable
 
 FNM_VERSION="${1:?fnm version required}"
 ARTIFACT_DIR="${2:-artifacts}"
+mkdir -p "$ARTIFACT_DIR"
+ARTIFACT_DIR="$(cd "$ARTIFACT_DIR" && pwd)"
 WORK_DIR="${FNM_ACTIONS_WORK:-$RUNNER_TEMP/node-actions-fnm}"
 PATCH_FILE="$(cd "$(dirname "$0")/.." && pwd)/patches/fnm-openwrt-musl.patch"
 
-mkdir -p "$WORK_DIR" "$ARTIFACT_DIR"
+mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
 
 SOURCE_ARCHIVE="fnm-${FNM_VERSION}.tar.gz"

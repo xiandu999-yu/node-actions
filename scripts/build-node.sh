@@ -3,12 +3,14 @@ set -euo pipefail
 
 NODE_VERSION="${1:?Node.js version required}"
 ARTIFACT_DIR="${2:-artifacts}"
+mkdir -p "$ARTIFACT_DIR"
+ARTIFACT_DIR="$(cd "$ARTIFACT_DIR" && pwd)"
 SDK_URL="${OPENWRT_SDK_URL:-https://downloads.openwrt.org/releases/24.10.0/targets/rockchip/armv8/openwrt-sdk-24.10.0-rockchip-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst}"
 CACHE_DIR="${NODE_ACTIONS_CACHE:-$HOME/.cache/node-actions}"
 WORK_DIR="${NODE_ACTIONS_WORK:-$RUNNER_TEMP/node-actions-node}"
 SDK_ARCHIVE="$CACHE_DIR/$(basename "$SDK_URL")"
 
-mkdir -p "$CACHE_DIR" "$WORK_DIR" "$ARTIFACT_DIR"
+mkdir -p "$CACHE_DIR" "$WORK_DIR"
 cd "$WORK_DIR"
 
 SOURCE_ARCHIVE="node-v${NODE_VERSION}.tar.gz"
@@ -47,7 +49,7 @@ export CXX=aarch64-openwrt-linux-musl-g++
 export AR=aarch64-openwrt-linux-musl-ar
 export RANLIB=aarch64-openwrt-linux-musl-ranlib
 export STRIP=aarch64-openwrt-linux-musl-strip
-export LINK=aarch64-openwrt-linux-musl-gcc
+export LINK=aarch64-openwrt-linux-musl-g++
 export CC_host=gcc
 export CXX_host=g++
 export AR_host=ar
@@ -55,21 +57,19 @@ export RANLIB_host=ranlib
 export LINK_host=g++
 
 cd "node-${NODE_VERSION}"
-if [ ! -f Makefile ] || [ ! -f out/Release/node ]; then
-  if [ -d out ]; then
-    rm -rf out
-  fi
+if [ ! -f Makefile ]; then
   ./configure \
     --dest-cpu=arm64 --dest-os=linux --cross-compiling \
     --prefix=/usr \
     --with-intl=small-icu \
     --without-lief \
     --v8-disable-temporal-support
-  make -j"$(nproc)"
 fi
+NO_LOAD_TARGETS="cctest.target.mk embedtest.target.mk overlapped-checker.target.mk"
+make -j"$(nproc)" NO_LOAD="$NO_LOAD_TARGETS"
 
 rm -rf "$WORK_DIR/install"
-make install DESTDIR="$WORK_DIR/install"
+make install DESTDIR="$WORK_DIR/install" NO_LOAD="$NO_LOAD_TARGETS"
 
 NODE_ROOT="$WORK_DIR/package/node-v${NODE_VERSION}-linux-arm64-musl"
 rm -rf "$NODE_ROOT"
