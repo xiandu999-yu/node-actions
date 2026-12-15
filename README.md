@@ -9,18 +9,22 @@
 - 也可以在 Actions 页面手动 `workflow_dispatch`。
 - 工作流从 GitHub 选择 nodejs/node 的最新 Release（可能是 alpha，例如当前 27.0.0-alpha.0.3.0）和 Schniz/fnm 的最新 Release。
 - 只有 Node.js 或 fnm 版本变化时才重新编译；已存在同版本 Release 时跳过。
+- 仓库是 GitHub 的 SHA-256 对象格式；工作流使用手动 `git init --object-format=sha256` + `fetch` 检出，不使用 `actions/checkout`（后者目前仍按 SHA-1 初始化）。
 
 ## 产物
 
 - `node-v<version>-linux-arm64-musl.tar.xz`：由 nodejs/node 最新 Release 源码交叉编译，
   目标为 OpenWrt arm64 musl。Node.js 官方不提供 linux-arm64-musl 二进制。
 - `fnm-arm64`、`fnm-x64`：由 Schniz/fnm 最新版源码编译的静态 musl 二进制；
-  应用 `patches/fnm-openwrt-musl.patch`，使 fnm 识别 arm64-musl。
+ 应用 `patches/fnm-openwrt-musl.patch`，使 fnm 识别 arm64-musl。
 - `manifest.json`：管理器从 `/releases/latest/download/manifest.json` 读取。
 
 Node.js 构建使用 OpenWrt 24.10.0 的 rockchip/armv8 SDK 交叉工具链（GCC 13.3.0，
 musl）。构建选项为 `small-icu`、`--without-lief`、`--v8-disable-temporal-support`。
 每个 Release 同时保存这些版本和 SHA256 清单。
+
+fnm 源码的 `rust-toolchain.toml` 固定 Rust 1.88；工作流安装的是 stable 的 musl
+targets，因此构建脚本显式设置 `RUSTUP_TOOLCHAIN=stable`。
 
 ## manifest.json
 

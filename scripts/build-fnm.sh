@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# fnm pins Rust 1.88 in rust-toolchain.toml.  The workflow installs the musl
+# targets for the current stable toolchain, so use that rather than letting
+# rustup switch to the pinned toolchain without cross targets.
+export RUSTUP_TOOLCHAIN=stable
+
 FNM_VERSION="${1:?fnm version required}"
 ARTIFACT_DIR="${2:-artifacts}"
 WORK_DIR="${FNM_ACTIONS_WORK:-$RUNNER_TEMP/node-actions-fnm}"
