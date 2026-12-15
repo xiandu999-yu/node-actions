@@ -130,6 +130,11 @@ jobs:
         with:
           path: ~/.cache/node-actions
           key: openwrt-sdk-24.10.0-rockchip-armv8-gcc-13.3.0-musl
+      - name: Cache Node.js build tree
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/node-actions-node
+          key: node-build-${{ needs.detect.outputs.node_version }}-${{ hashFiles('scripts/build-node.sh') }}
       - name: Build Node.js
         shell: bash
         run: |
