@@ -1,1 +1,46 @@
 # node-actions
+
+自动检测最新 Node.js 稳定版和 fnm，修补后交叉编译，并发布给
+`luci-app-node-manager` 使用的 GitHub Release 资产。
+
+## 触发
+
+- 每天 UTC 03:00 自动检测一次。
+- 也可以在 Actions 页面手动 `workflow_dispatch`。
+- 只有 Node.js 或 fnm 版本变化时才重新编译；已存在同版本 Release 时跳过。
+
+## 产物
+
+- `node-v<version>-linux-arm64-musl.tar.xz`：由 nodejs/node 最新稳定版源码交叉编译，
+  目标为 OpenWrt arm64 musl。Node.js 官方不提供 linux-arm64-musl 二进制。
+- `fnm-arm64`、`fnm-x64`：由 Schniz/fnm 最新版源码编译的静态 musl 二进制；
+  应用 `patches/fnm-openwrt-musl.patch`，使 fnm 识别 arm64-musl。
+- `manifest.json`：管理器从 `/releases/latest/download/manifest.json` 读取。
+
+Node.js 构建使用 OpenWrt 24.10.0 的 rockchip/armv8 SDK 交叉工具链（GCC 13.3.0，
+musl）。构建选项为 `small-icu`、`--without-lief`、`--v8-disable-temporal-support`。
+每个 Release 同时保存这些版本和 SHA256 清单。
+
+## manifest.json
+
+```json
+{
+  "schema": 1,
+  "node": {
+    "version": "26.15.0",
+    "channel": "latest",
+    "assets": {
+      "arm64": { "file": "node-v26.15.0-linux-arm64-musl.tar.xz", "sha256": "..." }
+    }
+  },
+  "fnm": {
+    "version": "1.39.0",
+    "assets": {
+      "arm64": { "file": "fnm-arm64", "sha256": "..." },
+      "x64": { "file": "fnm-x64", "sha256": "..." }
+    }
+  }
+}
+```
+
+`luci-app-node-manager` 默认使用本仓库作为 GitHub 构建仓库，并支持在界面中修改。

@@ -1,0 +1,84 @@
+--- a/src/arch.rs
++++ b/src/arch.rs
+@@ -8,6 +8,7 @@
+     X64Musl,
+     X64Glibc217,
+     Arm64,
++    Arm64Musl,
+     Armv7l,
+     Ppc64le,
+     Ppc64,
+@@ -22,6 +23,7 @@
+             Arch::X64Musl => "x64-musl",
+             Arch::X64Glibc217 => "x64-glibc-217",
+             Arch::Arm64 => "arm64",
++            Arch::Arm64Musl => "arm64-musl",
+             Arch::Armv7l => "armv7l",
+             Arch::Ppc64le => "ppc64le",
+             Arch::Ppc64 => "ppc64",
+@@ -49,7 +51,20 @@
+ 
+ impl Default for Arch {
+     fn default() -> Arch {
+-        match crate::system_info::platform_arch().parse() {
++        // Node's official Linux builds are linked against glibc, so they cannot
++        // run on musl-based systems such as OpenWrt. Use the matching musl
++        // distribution architecture when fnm itself was built for musl.
++        let platform_arch = crate::system_info::platform_arch();
++        let arch = if cfg!(target_env = "musl") {
++            match platform_arch {
++                "arm64" => "arm64-musl",
++                "x64" => "x64-musl",
++                other => other,
++            }
++        } else {
++            platform_arch
++        };
++        match arch.parse() {
+             Ok(arch) => arch,
+             Err(e) => panic!("{}", e.details),
+         }
+@@ -65,6 +80,7 @@
+             "x64-musl" => Ok(Arch::X64Musl),
+             "x64-glibc-217" => Ok(Arch::X64Glibc217),
+             "arm64" => Ok(Arch::Arm64),
++            "arm64-musl" => Ok(Arch::Arm64Musl),
+             "armv7l" => Ok(Arch::Armv7l),
+             "ppc64le" => Ok(Arch::Ppc64le),
+             "ppc64" => Ok(Arch::Ppc64),
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -5,13 +5,23 @@
+ use crate::version_file_strategy::VersionFileStrategy;
+ use url::Url;
+ 
++fn default_node_dist_mirror() -> Url {
++    // The official Node.js Linux binaries are linked against glibc. On musl
++    // systems (such as OpenWrt) default to the unofficial musl builds mirror.
++    if cfg!(target_env = "musl") {
++        Url::parse("https://unofficial-builds.nodejs.org/download/release").unwrap()
++    } else {
++        Url::parse("https://nodejs.org/dist/").unwrap()
++    }
++}
++
+ #[derive(clap::Parser, Debug, Clone)]
+ pub struct FnmConfig {
+     /// <https://nodejs.org/dist/> mirror
+     #[clap(
+         long,
+         env = "FNM_NODE_DIST_MIRROR",
+-        default_value = "https://nodejs.org/dist",
++        default_value_t = default_node_dist_mirror(),
+         global = true,
+         hide_env_values = true
+     )]
+@@ -103,7 +113,7 @@
+ impl Default for FnmConfig {
+     fn default() -> Self {
+         Self {
+-            node_dist_mirror: Url::parse("https://nodejs.org/dist/").unwrap(),
++            node_dist_mirror: default_node_dist_mirror(),
+             base_dir: None,
+             multishell_path: None,
+             log_level: LogLevel::Info,
