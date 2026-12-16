@@ -130,17 +130,24 @@ jobs:
         with:
           path: ~/.cache/node-actions
           key: openwrt-sdk-24.10.0-rockchip-armv8-gcc-13.3.0-musl
-      - name: Cache Node.js build tree
-        uses: actions/cache@v4
+      - name: Restore Node.js build tree
+        id: node-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/node-actions-node
           key: node-build-${{ needs.detect.outputs.node_version }}-${{ hashFiles('scripts/build-node.sh') }}
-          save-always: true
       - name: Build Node.js
         shell: bash
         run: |
           set -euo pipefail
           bash scripts/build-node.sh "${{ needs.detect.outputs.node_version }}" artifacts
+      - name: Save Node.js build tree
+        if: always() && steps.node-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/node-actions-node
+          key: node-build-${{ needs.detect.outputs.node_version }}-${{ hashFiles('scripts/build-node.sh') }}
       - uses: actions/upload-artifact@v4
         with:
           name: node
@@ -152,6 +159,23 @@ jobs:
     if: needs.detect.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          head="$(git ls-remote "$remote" HEAD | awk '{print $1}')"
+          case "${#head}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object hash length: ${#head}" >&2; exit 1 ;;
+          esac
+          echo "Git object format: $format"
+          git init --object-format="$format" .
+          git remote add origin "$remote"
+          git fetch --depth=1 origin main
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
       - uses: actions/download-artifact@v4
         with:
           name: fnm
@@ -217,7 +241,7 @@ jobs:
               json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
           print(json.dumps(manifest, indent=2))
           PY
-          gh release create "$TAG" release-assets/* \
+          gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" \
             --latest --title "Node.js $NODE_VERSION / fnm $FNM_VERSION" \
             --notes "Automatically built from nodejs/node v$NODE_VERSION and Schniz/fnm v$FNM_VERSION.
 
