@@ -30,6 +30,9 @@ libstdc++，导致最终链接出现大量 `std::` undefined reference。`make` 
 变化或失败重跑时会从已有编译结果继续。
 Node.js 源码包本身已带顶层 `Makefile`，所以是否已配置用生成的 `config.gypi`
 和 `out/Makefile` 判断，不能用顶层 `Makefile` 是否存在。
+Node.js 构建缓存使用 `actions/cache/restore` + `actions/cache/save`，失败时也能
+保留编译结果；`publish` job 在发布前做 SHA-256 感知检出，`gh release create`
+使用 `--repo`，否则没有 `.git` 会导致发布阶段报 `not a git repository`。
 
 `scripts/*.sh` 会把相对的 `artifacts` 参数先解析成绝对路径再 `cd` 到构建目录；
 否则编译完成后 `cp`/`tar` 会写到一个不存在的相对路径。
