@@ -36,6 +36,7 @@ jobs:
           FNM_TAG="$(gh api repos/Schniz/fnm/releases/latest --jq .tag_name)"
           NODE_VERSION="${NODE_TAG#v}"
           FNM_VERSION="${FNM_TAG#v}"
+          export NODE_VERSION FNM_VERSION
           # GitHub's "latest" release is intentional here: it can be an alpha
           # (for example 27.0.0-alpha.0.3.0).  The manager's GitHub channel is
           # labelled "latest" and follows the same release.
@@ -43,9 +44,40 @@ jobs:
             echo "Failed to determine latest Node.js version: $NODE_VERSION" >&2
             exit 1
           fi
+          if ! [[ "$FNM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "Failed to determine latest fnm version: $FNM_VERSION" >&2
+            exit 1
+          fi
           TAG="node-v${NODE_VERSION}-fnm-v${FNM_VERSION}"
           SKIP=false
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          ASSET_LIST="$RUNNER_TEMP/release-assets.txt"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' > "$ASSET_LIST" 2>/dev/null; then
+            for asset in manifest.json \
+              "node-v${NODE_VERSION}-linux-arm64-musl.tar.xz" \
+              fnm-arm64 fnm-x64; do
+              if ! grep -qxF "$asset" "$ASSET_LIST"; then
+                echo "Release $TAG exists but is missing asset: $asset" >&2
+                exit 1
+              fi
+            done
+            rm -rf "$RUNNER_TEMP/release-check"
+            mkdir -p "$RUNNER_TEMP/release-check"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern manifest.json --dir "$RUNNER_TEMP/release-check"
+            python3 - <<'PY'
+          import json, os
+          p = os.path.join(os.environ["RUNNER_TEMP"], "release-check", "manifest.json")
+          with open(p, encoding="utf-8") as f:
+              m = json.load(f)
+          if m.get("schema") != 1:
+              raise SystemExit("existing release manifest has invalid schema")
+          if m.get("node", {}).get("version") != os.environ["NODE_VERSION"]:
+              raise SystemExit("existing release manifest Node.js version mismatch")
+          if m.get("fnm", {}).get("version") != os.environ["FNM_VERSION"]:
+              raise SystemExit("existing release manifest fnm version mismatch")
+          print("Existing release manifest matches", os.environ["NODE_VERSION"], os.environ["FNM_VERSION"])
+          PY
             SKIP=true
           fi
           echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
@@ -55,6 +87,7 @@ jobs:
           echo "Node.js $NODE_VERSION, fnm $FNM_VERSION, tag $TAG, skip=$SKIP"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
 
   build-fnm:
     needs: detect
@@ -188,11 +221,16 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           NODE_VERSION: ${{ needs.detect.outputs.node_version }}
           FNM_VERSION: ${{ needs.detect.outputs.fnm_version }}
           TAG: ${{ needs.detect.outputs.tag }}
         run: |
           set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping publication."
+            exit 0
+          fi
           python3 - <<'PY'
           import hashlib, json, os, pathlib, time
           assets = {}
