@@ -9,6 +9,9 @@
 - 也可以在 Actions 页面手动 `workflow_dispatch`。
 - 工作流从 GitHub 选择 nodejs/node 的最新 Release（可能是 alpha，例如当前 27.0.0-alpha.0.3.0）和 Schniz/fnm 的最新 Release。
 - 只有 Node.js 或 fnm 版本变化时才重新编译；已存在同版本 Release 时跳过。
+- `detect` 不在 git checkout 中运行，因此检查已有 Release 时显式使用 `--repo`/`GH_REPO`；存在时还会核对
+  `manifest.json`、Node.js 资产、fnm 资产，以及 manifest 中记录的 Node.js/fnm 版本，只有完整且版本匹配
+  才跳过。`publish` 阶段也会再次检查同 tag Release，避免并发或异常情况下出现 duplicate release。
 - 仓库是 GitHub 的 SHA-256 对象格式；工作流使用手动 `git init --object-format=sha256` + `fetch` 检出，不使用 `actions/checkout`（后者目前仍按 SHA-1 初始化）。
 
 ## 产物
